@@ -60,8 +60,11 @@ async function refresh(){
     const rows=await rpc('agenda',{p_date:date});
     if(version!==revision)return;
     const day=weekday(date);
+    const reducedWednesdaySchedule=date>='2026-12-02' && day===2;
+    const removedWednesdayTimes=['09:30','10:30','19:00','20:00'];
     const reducedSaturdaySchedule=date>='2026-11-21' && day===5;
     data.schedule=rows.map(fromServer)
+      .filter(cls=>!(reducedWednesdaySchedule && cls.type==='Pilates Full Body' && removedWednesdayTimes.includes(cls.time)))
       .filter(cls=>!(reducedSaturdaySchedule && (
         (cls.time==='07:00' && cls.type==='Yoga Vinyasa') ||
         (cls.time==='10:15' && cls.type==='Sculpt')
