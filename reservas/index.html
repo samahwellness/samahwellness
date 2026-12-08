@@ -64,6 +64,7 @@ async function refresh(){
     const removedWednesdayTimes=['09:30','10:30','19:00','20:00'];
     const reducedSaturdaySchedule=date>='2026-11-21' && day===5;
     data.schedule=rows.map(fromServer)
+      .filter(cls=>!(date==='2026-12-08' && ['10:30','17:00','18:00'].includes(cls.time)))
       .filter(cls=>!(date==='2026-12-10' && cls.time==='08:00' && cls.type==='Yoga Restaurativo'))
       .filter(cls=>!(reducedWednesdaySchedule && cls.type==='Pilates Full Body' && removedWednesdayTimes.includes(cls.time)))
       .filter(cls=>!(reducedSaturdaySchedule && (
