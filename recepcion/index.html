@@ -451,6 +451,59 @@ function showCheckIn(li,row,date,registeredVisit) {
     holder.append(node('p','Si es una persona nueva, créala en Samah Rewards y vuelve a seleccionar su ficha.'));
   }));
 }
+const packageBenefits = {
+  guest_pass: 'Pase de invitado (primera visita)',
+  cafe_discount: '10% en cafetería',
+  workshop_discount: '10% en talleres y experiencias Samah',
+};
+const packageRewards = (action, data, token) =>
+  request('/rest/v1/rpc/samah_package_rewards', {p_action:action, p_data:data}, token);
+
+function showPackageRewardUses(panel, packageRows, student, today, current) {
+  for (const pkg of packageRows) {
+    const redeemed = pkg.uses.some(use => use.benefit === 'guest_pass');
+    const section = node('details');
+    section.append(node('summary', 'Paquete del '+dateLabel(pkg.purchased_on)+' · '+pkg.id.slice(0,8)));
+    section.append(node('p','Pase de invitado: '+(redeemed?'canjeado':today>pkg.valid_through?'vencido':'disponible')+
+      ' · Vigencia hasta el '+dateLabel(pkg.valid_through)));
+    const history = node('ul');
+    for (const use of pkg.uses) {
+      history.append(node('li',dateLabel(use.used_on)+' · '+packageBenefits[use.benefit]+(use.note?' · '+use.note:'')));
+    }
+    if (pkg.uses.length) section.append(history);
+    const form = node('form');
+    form.className = 'desk-form';
+    const choicesForPackage = Object.entries(packageBenefits).filter(([code]) => !redeemed || code !== 'guest_pass');
+    const benefit = choices(form,'Beneficio utilizado','benefit',choicesForPackage);
+    const day = field(form,'Fecha real del canje','used_on','date',today<=pkg.valid_through?today:'');
+    day.min = pkg.purchased_on;
+    day.max = today<pkg.valid_through?today:pkg.valid_through;
+    day.required = true;
+    field(form,'Nota (opcional)','note').maxLength = 250;
+    const submit = node('button','Registrar canje');
+    form.append(submit);
+    const requestId = crypto.randomUUID();
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (!current() || !confirm('¿Registrar '+benefit.selectedOptions[0].textContent+
+        ' del '+dateLabel(day.value)+' para este paquete?')) return;
+      const payload = {...Object.fromEntries(new FormData(form)),student,package_id:pkg.id,request_id:requestId};
+      submit.disabled = true;
+      try {
+        await deskAction(form, async () => {
+          if (!current()) return;
+          await packageRewards('record',payload,accessToken);
+          if (current()) await rewardAction(showRewards);
+        });
+      } finally {
+        submit.disabled = false;
+      }
+    };
+    section.append(form);
+    panel.append(section);
+  }
+}
+
 async function showRewards(current) {
   const version=++profileVersion,student=$('rewards-student').value;
   $('rewards-awards').replaceChildren();$('rewards-progress').textContent='';$('desk-profile').replaceChildren();
@@ -459,7 +512,8 @@ async function showRewards(current) {
   accessToken=await access();
   const data=await desk('profile',{student});
   if(!current()||version!==profileVersion||$('rewards-student').value!==student)return;
-  const month=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City'}).format(new Date()).slice(0,7);
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City'}).format(new Date());
+  const month=today.slice(0,7);
   const monthVisits=data.visits.filter(v=>v.day.startsWith(month));
   const counts=new Map();for(const visit of monthVisits)counts.set(visit.channel,(counts.get(visit.channel)||0)+1);
   $('rewards-progress').textContent='Asistencias de '+month+': '+monthVisits.length+' · '+[...counts].map(([channel,count])=>channel+': '+count).join(' · ');
@@ -497,6 +551,22 @@ async function showRewards(current) {
   const packageList=node('ul');
   for(const pkg of data.packages)packageList.append(node('li',pkg.plan+' · '+pkg.used+' usadas · '+(pkg.plan==='Ilimitado'?'Vence '+dateLabel(pkg.expires_at.slice(0,10)):((pkg.plan==='Paquete 4'?4:9)-pkg.used)+' disponibles')));
   panel.append(packageList);
+  if(data.packages.some(pkg=>pkg.plan==='Paquete 9')) {
+    const packagePanel=node('section');
+    packagePanel.append(node('h3','Beneficios del paquete de 9 clases'));
+    const status=node('p','Cargando beneficios…');
+    status.setAttribute('role','status');
+    packagePanel.append(status);
+    panel.append(packagePanel);
+    const isCurrent=()=>current()&&version===profileVersion&&$('rewards-student').value===student;
+    packageRewards('profile',{student},accessToken).then(packageRows=>{
+      if(!isCurrent())return;
+      status.remove();
+      showPackageRewardUses(packagePanel,packageRows,student,today,isCurrent);
+    }).catch(()=>{
+      if(isCurrent())status.textContent='No se pudieron cargar los beneficios del paquete. Vuelve a abrir la ficha.';
+    });
+  }
   panel.append(node('h3','Asistencias con fecha'));
   const history=node('ul');
   for(const visit of data.visits) {
